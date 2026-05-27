@@ -92,3 +92,39 @@ def condensed_newton(uk, xk, func_list, R, opts={}):
     return cs.vertcat(uk, xk), res_arr  # uk, xk, Fk, dk
 
 
+# quasi-Newton condensing
+def condensed_step(DG_block, y, state_dim):
+    # get final to blocks
+    A = DG_block[-state_dim:, :state_dim]
+    B = DG_block[-state_dim:, -state_dim:]
+    E_part = B
+    u_part = y[:state_dim]
+
+    lift_dim = DG_block.shape[0] // state_dim
+    for i in reversed(range(lift_dim - 1)):
+        # construction for condensed matrix E
+        Gi = DG_block[state_dim * i: state_dim * (i + 1),
+                      state_dim * i: state_dim * (i + 1)]
+        E_part = E_part @ Gi
+
+    for j in range(1, lift_dim - 1):
+        Gj = DG_block[state_dim * j: state_dim * (j + 1),
+                      state_dim * j: state_dim * (j + 1)]
+        u_part = Gj @ u_part
+        u_part += y[j * state_dim: (j + 1) * state_dim]
+
+    u = y[-state_dim:] + B @ u_part
+    E = A + E_part
+    dx0 = cs.solve(E, -u)
+
+    dxj = dx0
+    dx = dx0
+    # reconstruct lifted step
+    for k in range(lift_dim - 1):
+        Gk = DG_block[state_dim * k: state_dim * (k + 1),
+                      state_dim * k: state_dim * (k + 1)]
+        Fk = y[k * state_dim: (k + 1) * state_dim]
+        dxj = Gk @ dxj + Fk
+        dx = cs.vertcat(dx, dxj)
+
+    return dx
