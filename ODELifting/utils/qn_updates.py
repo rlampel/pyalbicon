@@ -123,16 +123,16 @@ def blockwise_broyden(DG, x, dx, y_old, y_new, state_dim=2):
     return DG
 
 
-def blockwise_broyden_param(DG, x, dx, y_old, y_new, state_dim=3):
+def blockwise_broyden_param(DG, x, dx, y_old, y_new, state_dim=2, mid=6):
     num_vars = x.shape[0] // state_dim
 
+    """
     plt.title("block")
     plt.imshow(np.abs(DG), vmax=2, vmin=0, cmap="Greys")
     plt.colorbar()
     plt.pause(0.05)
     plt.clf()
-
-    mid = 6
+    """
 
     # print("state dim: ", state_dim)
     # print("shapes: ", x.shape, dx.shape, y_old.shape, y_new.shape)
@@ -148,9 +148,9 @@ def blockwise_broyden_param(DG, x, dx, y_old, y_new, state_dim=3):
             block_ind = [0, i + 1]
             id_index = i + 2
         elif i == num_vars - 2:
-            block_ind = [0, 1, mid]
+            block_ind = [1, mid]
         else:
-            block_ind = [0, 1, mid, i]
+            block_ind = [1, mid, i]
 
         # print("Update the blocks: ", block_ind, " in row ", i)
 

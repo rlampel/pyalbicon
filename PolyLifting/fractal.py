@@ -21,10 +21,13 @@ rc('text', usetex=True)
 x_interv = [-1, 1]  # range of real values
 y_interv = [-1, 1]  # range of imaginary values
 res = 100  # number of sampling points in interval [0,1]
-lift_degree = 1  # choose 2 for the lifted function and 1 for the default function
+lift_degree = 2  # choose 2 for the lifted function and 1 for the default function
 line_search = False  # choose False for Figure 3 and True for Figure 4
 
-coeffs = [-2] + [0] * 15 + [1]
+# coeffs = [-2] + [0] * 15 + [1]
+np.random.seed(42)
+# coeffs = np.random.randn(16)
+coeffs = [-2, 0, 1, 0, 1, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1]
 
 
 def newton(G, start, TOL=1.e-6, max_iter=50, line_search=False):
@@ -55,7 +58,7 @@ def _init_worker(coeffs, lift_degree, line_search):
     if lift_degree == 1:
         _global_f = create_poly.create_poly(coeffs)
     else:
-        _global_f = create_poly.create_lifted_poly(coeffs, lift_degree)
+        _global_f = create_poly.create_lifted_poly(coeffs, lift_degree, lift_type="multilin")
 
 
 def _compute_point(args):

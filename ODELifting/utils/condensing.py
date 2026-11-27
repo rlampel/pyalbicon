@@ -1,4 +1,13 @@
 import casadi as cs
+import numpy as np
+
+
+def _solve_dense(A, b):
+    """Dense LU solve (cs.solve defaults to the much slower sparse QR); returns a DM."""
+    try:
+        return cs.DM(np.linalg.solve(np.array(cs.DM(A)), np.array(cs.DM(b))))
+    except np.linalg.LinAlgError as e:
+        raise RuntimeError(str(e))
 
 
 def residual_func(u, y, func_list, R):
@@ -74,7 +83,7 @@ def condensed_newton(uk, xk, func_list, R, opts={}):
         Bk = dRdu(uk, dk)
 
         # solve the condensed Newton system to obtain
-        delta_uk = -cs.solve(Bk, bk)
+        delta_uk = -_solve_dense(Bk, bk)
         # perform the Newton step
         xk = xk + ak + Ak @ delta_uk
         uk = uk + delta_uk
@@ -115,7 +124,7 @@ def condensed_step(DG_block, y, state_dim):
 
     u = y[-state_dim:] + B @ u_part
     E = A + E_part
-    dx0 = cs.solve(E, -u)
+    dx0 = _solve_dense(E, -u)
 
     dxj = dx0
     dx = dx0

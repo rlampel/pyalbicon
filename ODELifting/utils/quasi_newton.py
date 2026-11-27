@@ -43,7 +43,7 @@ def quasi_newton(G, DG, qn_update, x_start, opts={}):
         if condense_jac:
             dx = condensing.condensed_step(DG, y_old, condense_dim)
         else:
-            dx = - cs.solve(DG, y_old)
+            dx = - newton.solve_dense(DG, y_old)
 
         if step_control:
             flag = False
@@ -68,7 +68,7 @@ def quasi_newton(G, DG, qn_update, x_start, opts={}):
         kappa_curr /= cs.norm_2(y_new)
         kappa_arr += [kappa_curr]
         #################
-    return x, func_arr
+    return x, kappa_arr  # func_arr
 
 
 def quasi_newton_inv(G, DG_inv, qn_update, x_start, opts={}):
@@ -131,6 +131,7 @@ def auto_lifted_broyden_all(problem, qn_update, DG_init=None, lift_init=None, s_
                     - max_iter  -- maximum number of iterations
                     - verbose   -- print outputs or not
                     - condense_jac -- compute step with condensed Jacobian
+                    - num_lifts -- specifiy number of lifting points manually
     """
     TOL = opts.get("TOL", 1.e-12)
     max_iter = opts.get("max_iter", 500)
@@ -139,6 +140,7 @@ def auto_lifted_broyden_all(problem, qn_update, DG_init=None, lift_init=None, s_
     plot_delay = opts.get("plot_delay", 0.1)
     step_control = opts.get("step_control", False)
     condense_jac = opts.get("condense_jac", False)
+    num_lifts = opts.get("num_lifts", None)
 
     if (plot_iter):
         fig = plt.figure(figsize=(10, 7))
@@ -152,7 +154,11 @@ def auto_lifted_broyden_all(problem, qn_update, DG_init=None, lift_init=None, s_
     s_dim = init["s_dim"]
 
     # get time grid
-    min_t, max_t, num_lifts = problem.get_grid_details()
+    min_t, max_t, def_num_lifts = problem.get_grid_details()
+
+    if num_lifts is None:
+        num_lifts = def_num_lifts
+
     grid = {}
     time_points = [min_t + (max_t - min_t) * i / num_lifts for i in range(num_lifts + 1)]
     grid["time"] = time_points
@@ -194,7 +200,7 @@ def auto_lifted_broyden_all(problem, qn_update, DG_init=None, lift_init=None, s_
         if condense_jac:
             ds = condensing.condensed_step(DB_lift_all, B_lift_all(s_curr), s_dim)
         else:
-            ds = - cs.solve(DB_lift_all, B_lift_all(s_curr))
+            ds = - newton.solve_dense(DB_lift_all, B_lift_all(s_curr))
 
         if step_control:
             lam, mu, flag = newton.trust_region(B_lift_all, s_curr, ds, mu)

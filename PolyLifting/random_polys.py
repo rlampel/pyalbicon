@@ -27,7 +27,7 @@ num_reps = 100
 
 np.random.seed(42)
 
-for poly_dim in range(5, 18, 2):
+for poly_dim in range(5, 20, 2):
     # plot the correspondence between initial contraction and the total number of iterations
     print("-" * 20)
     avg_default = 0
