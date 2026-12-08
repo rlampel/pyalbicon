@@ -27,6 +27,8 @@ counter = 0
 # file where the results will be saved
 dirname = os.path.dirname(__file__)
 filename = os.path.join(dirname, "results/random_ode_benchmark.log")
+if (log_results):
+    os.makedirs(os.path.dirname(filename), exist_ok=True)
 
 if (log_results and delete_log):
     f = open(filename, "w")

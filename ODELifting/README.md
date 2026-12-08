@@ -14,6 +14,12 @@ Newton's method for BVPs can suffer from poor convergence depending on the choic
 - **Graph lifting** — selects the lifting with the best residual contraction once at the start (Algorithm 4 in the paper)
 - **Automatic lifting** — reselects the optimal lifting at every Newton iteration (Section 3.4.3 in the paper)
 - **Heuristic + auto** — combines heuristic initial values with automatic lifting
+- **Full multiple shooting** — lifted at every grid node (baseline)
+
+On top of exact Newton, the code also contains **quasi-Newton (Broyden) variants** of these
+strategies, including a block-wise Broyden update that preserves the sparsity of the lifted
+Jacobian. Distance-based benchmarks measure how success rate and cost of each method depend
+on the distance of the start point from a reference solution.
 
 ## Requirements
 
@@ -40,16 +46,20 @@ Solves benchmark problems T19–T33 from [[1]](#references) and compares converg
 python benchmark.py
 ```
 
-By default, convergence plots are shown for each problem. The following flags at the top of `benchmark.py` control optional output:
+Each problem is solved with no lifting, full multiple shooting, graph lifting, automatic lifting and heuristic + auto. The following flags at the top of `benchmark.py` control the output:
 
 | Flag | Default | Description |
 |---|---|---|
 | `log_results` | `False` | Write iteration counts to `results/benchmark.log` |
-| `plot_contr_region` | `False` | Plot local contraction as a heatmap (Table 3 in paper) |
-| `plot_iter_region` | `False` | Plot required iterations as a heatmap |
+| `plot_contr_region` | `True` | Plot local contraction as heatmaps (Table 3 in paper) |
+| `plot_iter_region` | `True` | Plot required iterations as heatmaps |
 | `plot_auto_lift` | `False` | Animate the lifting selection at each Newton step |
-| `plot_results` | `True` | Plot convergence comparison |
+| `plot_results` | `False` | Plot convergence comparison |
+| `plot_delay` | `0.5` | Seconds each Newton iteration of the automatic lifting is shown |
+| `result_delay` | `3` | Seconds each convergence plot is shown |
 | `verbose` | `False` | Print all Newton iterations to stdout |
+
+The heatmaps compare single shooting, graph lifting, heuristic + auto and full multiple shooting side by side.
 
 ### Lotka-Volterra Newton path
 
@@ -70,6 +80,51 @@ python random_ode_benchmark.py
 ```
 
 Results are saved to `results/random_ode_benchmark.log`. The problem dimensions and number of repetitions per dimension can be configured at the top of `random_ode_benchmark.py`.
+
+### Distance benchmarks (problems T19–T33)
+
+Both scripts compute a reference solution $x^*$ for each problem and start every method from
+$x_0 = x^* + r\,u_j$ with fixed random unit directions $u_j$ (the same for every radius and
+method). For each run they record convergence (and to which root), iterations, and the cost in
+ODE segment integrations and exact Jacobian evaluations.
+
+`distance_benchmark.py` compares **quasi-Newton** methods: unlifted Broyden, a lifting chosen
+once with dense or block-wise Broyden, full multiple shooting with dense or block-wise Broyden,
+and Algorithm 4 (lifting re-chosen in every iteration), each with forward-simulation (FSInit)
+or custom initialization where applicable.
+
+`newton_distance_benchmark.py` uses the same protocol with **exact Newton** steps: single
+shooting, full multiple shooting, DP-based lifting in every iteration (`dp`), a lifting that
+only grows (`dp_grow`), and a lifting fixed after the first iteration (`dp_fixed`), again
+with FSInit or custom initialization.
+
+```bash
+python distance_benchmark.py --check                      # consistency checks against utils/
+python distance_benchmark.py --problems 19 20 --dirs 4    # small run
+python distance_benchmark.py                              # full run (T19-T33)
+python distance_benchmark.py --plot                       # figures + summary table
+```
+
+`newton_distance_benchmark.py` accepts the same commands. Further options (radii, number of
+directions, number of shooting intervals, integrator `rk`/`cvodes`, tolerances, workers) are
+listed by `--help`. Runs are appended to a CSV file in `results/distance/` or
+`results/newton_distance_noendlift/` (changed with `--outdir`). Completed runs are skipped,
+so you can restart an interrupted run.
+
+### Quasi-Newton experiments
+
+These scripts are configured by variables at the top of each file and show their results as
+convergence plots:
+
+- `qn_benchmark.py` compares unlifted Broyden, graph lifting with dense and block-wise
+  Broyden updates, and automatic lifting with block-wise Broyden on the benchmark problems.
+  With `log_results = True` it writes the iteration counts as LaTeX table rows to
+  `results.log` (a stored example is included).
+- `kappa_benchmark.py` compares dense and block-wise Broyden on the fully lifted problems
+  T19–T24 for 4 and 32 shooting intervals.
+- `param_bvp.py` compares dense and block-wise Broyden (`blockwise_broyden_param`) on random
+  linear BVPs with a parameter and an interior-point (midpoint) condition, built with
+  `create_bvp.create_midpoint_bvp`.
 
 ### Lorenz-96 two-point BVP
 
@@ -97,18 +152,31 @@ problem.jacobian_condition()       # cond of the Jacobian of G at x_ref (unlifte
 vector $u$ (seed `init_seed`). For non-chaotic forcing ($\lambda_{\max} \le 0$, e.g. $F < 1$) the
 horizon has to be given directly via `T`.
 
-The distance benchmark on this problem compares single shooting, graph lifting and
-heuristic + auto from start points $x_{\text{ref}}(0) + r\,u_j$ in three sweeps (over $n_y$, over
-$\lambda_{\max} T$ and over $F$):
+Passing `kappa` selects a forward-backward variant $\dot y = a(t)\,g(y)$ with
+$a(t) = \kappa \sin(2\pi m t/T) + \varepsilon$, where $g$ is the Lorenz-96 right-hand side.
+Its pieces are strongly nonlinear, but the map over the whole horizon is nearly the identity.
+See the docstring of `apps/lorenz96.py` for details.
+
+`lorenz96_benchmark.py` runs a distance benchmark on this problem. It starts every method from
+$x_{\text{ref}}(0) + r\,u_j$ and compares single shooting, graph lifting, heuristic + auto,
+FSInit + auto, full multiple shooting, and two multiple shooting variants: `ms_switch` switches
+to single shooting, and `shrink` reduces the lifting during the iteration. There are four sweeps:
+over $n_y$ (`dim`), over $\lambda_{\max} T$ (`lyap`), over $F$ (`forcing`), and over the
+parameters of the forward-backward variant (`reverse`):
 
 ```bash
 python lorenz96_benchmark.py                                     # all sweeps (parallel, resumable)
 python lorenz96_benchmark.py --sweeps dim --dims 10 20 --dirs 2  # small run
+python lorenz96_benchmark.py --sweeps reverse --n 20 --kappas 2 4 --epsilons 0 0.05
 python lorenz96_benchmark.py --summary                           # rewrite summary.txt only
+python lorenz96_benchmark.py --integrator cvodes                 # adaptive integrator instead of RK4
 ```
 
-Results are written to `results/lorenz96_benchmark/` (`runs.csv`, `configs.csv` with
-$\lambda_{\max}$ and condition numbers, `summary.txt` with success rates and iterations).
+Results are written to `results/lorenz96_benchmark/` (with the suffix `_cvodes` for
+`--integrator cvodes`): `runs.csv`, `configs.csv` with $\lambda_{\max}$ and condition
+numbers, `config.json` with the run settings, and `summary.txt` with success rates and
+iterations. By default the Newton systems are solved by condensing and the Jacobians are
+assembled per segment (`--linear-solve`, `--jacobian`).
 
 ## Project Structure
 
@@ -121,22 +189,33 @@ ODELifting/
 │   ├── lorenz96.py         # Scalable nonlinear Lorenz-96 BVP with known solution
 │   └── lotka_volterra.py   # Lotka-Volterra BVP
 ├── utils/                  # Core algorithms
-│   ├── lifting.py          # Graph lifting and automatic lifting
-│   ├── newton.py           # Newton's method with trust-region damping
-│   ├── create_bvp.py       # BVP assembly utilities
+│   ├── lifting.py          # Graph lifting (shortest path over lifting candidates)
+│   ├── newton.py           # Newton's method, trust-region damping, automatic lifting,
+│   │                       #   dense and condensed linear solves
+│   ├── quasi_newton.py     # Quasi-Newton method and automatic lifting with Broyden updates
+│   ├── qn_updates.py       # Jacobian initializations and (block-wise) Broyden/BFGS/SR1/DFP updates
+│   ├── create_bvp.py       # BVP assembly (lifted residual, segment-wise Jacobian,
+│   │                       #   midpoint and condensing variants)
 │   ├── initialization.py   # Initialization strategies
-│   ├── condensing.py       # Condensing for multiple shooting
+│   ├── condensing.py       # Condensed Newton for multiple shooting
 │   ├── get_problem.py      # Problem loader
 │   ├── heatmap.py          # Contraction region heatmaps
 │   ├── heatmap_iter.py     # Iteration count heatmaps
 │   ├── newton_path.py      # Newton path visualization
 │   └── plot_states.py      # State trajectory plots
-├── benchmark.py            # Main benchmark (T19–T33)
-├── lotka_path.py           # Lotka-Volterra Newton path demo
-├── random_ode_benchmark.py # Large-scale scalability benchmark
-├── lorenz96_benchmark.py   # Distance benchmark on the Lorenz-96 BVP
-└── results/                # Output logs and figures
+├── benchmark.py                 # Main benchmark (T19–T33)
+├── distance_benchmark.py        # Distance benchmark, quasi-Newton methods (T19–T33)
+├── newton_distance_benchmark.py # Distance benchmark, exact Newton methods (T19–T33)
+├── qn_benchmark.py              # Quasi-Newton comparison of lifting strategies
+├── kappa_benchmark.py           # Dense vs. block-wise Broyden for different grid sizes
+├── param_bvp.py                 # Broyden variants on random parametric midpoint BVPs
+├── lotka_path.py                # Lotka-Volterra Newton path demo
+├── random_ode_benchmark.py      # Large-scale scalability benchmark
+├── lorenz96_benchmark.py        # Distance benchmark on the Lorenz-96 BVP
+└── results.log                  # Example output of qn_benchmark.py
 ```
+
+Scripts write their logs and CSV files to `results/`, which is created automatically when needed.
 
 ## References
 
